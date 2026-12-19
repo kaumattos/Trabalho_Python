@@ -11,6 +11,7 @@ Uso:
     python etl_prf.py                       # todos os anos
     python etl_prf.py --anos 2025 2026      # só alguns anos
     python etl_prf.py --pular-existentes    # pula anos já carregados (exceto o ano atual)
+    python etl_prf.py --de 2020 --ate 2025  # um período
     python etl_prf.py --listar              # só mostra os links encontrados
 
 Requer a variável DATABASE_URL (veja .env.example).
@@ -81,7 +82,7 @@ def baixar(ano: int, file_id: str, pasta: Path) -> Path:
     destino = pasta / f"acidentes_{ano}.bin"
     for tentativa in range(1, 4):
         try:
-            if gdown.download(id=file_id, output=str(destino), quiet=True):
+            if gdown.download(id=file_id, output=str(destino), quiet=False):
                 return destino
         except Exception as e:  # cota do Drive, rede etc.
             print(f"   tentativa {tentativa} falhou: {e}")
@@ -154,6 +155,8 @@ def carregar(conn, ano: int, file_id: str, df: pd.DataFrame) -> int:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--anos", type=int, nargs="*", help="anos a carregar (padrão: todos)")
+    ap.add_argument("--de", type=int, help="primeiro ano do período (ex.: 2020)")
+    ap.add_argument("--ate", type=int, help="último ano do período (ex.: 2025)")
     ap.add_argument("--pular-existentes", action="store_true")
     ap.add_argument("--listar", action="store_true", help="apenas lista os links encontrados")
     args = ap.parse_args()
@@ -161,7 +164,8 @@ def main():
     arquivos = listar_arquivos()
     if not arquivos:
         sys.exit("Nenhum link encontrado: a estrutura da página da PRF pode ter mudado.")
-    anos = args.anos or list(arquivos)
+    anos = args.anos or [a for a in arquivos
+                         if (args.de is None or a >= args.de) and (args.ate is None or a <= args.ate)]
     if args.listar:
         for a, fid in arquivos.items():
             print(a, f"https://drive.google.com/file/d/{fid}/view")
@@ -181,7 +185,7 @@ def main():
             if args.pular_existentes and ano in ja and ano != date.today().year:
                 print(f"{ano}: já carregado, pulando")
                 continue
-            print(f"{ano}: baixando...")
+            print(f"{ano}: baixando (arquivos grandes podem levar alguns minutos)...")
             try:
                 bruto = ler_csv(baixar(ano, arquivos[ano], Path(tmp)))
                 df = limpar(bruto)
